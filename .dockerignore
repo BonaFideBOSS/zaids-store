@@ -1,0 +1,13 @@
+node_modules
+.next
+.git
+.env
+.env.local
+.env.*.local
+postgres-data
+*.md
+.claude
+.gitignore
+Dockerfile
+docker-compose.yml
+.dockerignore
