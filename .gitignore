@@ -1,1 +1,16 @@
+# Dependencies
+node_modules
+
+# Next.js build output
+.next
+
+# Environment variables
+.env
+.env.local
+.env.production
+
+# Docker persistent volumes
+postgres-data
+
+# OS files
 .DS_Store
