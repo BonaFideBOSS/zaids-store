@@ -21,9 +21,11 @@ interface ProductForGrid {
 
 interface ProductGridProps {
   products: ProductForGrid[];
+  /** Override the default grid CSS classes */
+  className?: string;
 }
 
-export function ProductGrid({ products }: ProductGridProps) {
+export function ProductGrid({ products, className }: ProductGridProps) {
   if (products.length === 0) {
     return (
       <Empty className="min-h-[400px]">

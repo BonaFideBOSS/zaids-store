@@ -5,6 +5,19 @@ import { prisma } from "@/lib/prisma";
 // Types
 // ---------------------------------------------------------------------------
 
+export interface ShippingDetails {
+  shippingName: string;
+  shippingAddress: string;
+  shippingCity: string;
+  shippingState: string;
+  shippingPincode: string;
+  shippingPhone: string;
+  billingAddress?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  notes?: string;
+}
+
 export interface CreateOrderResult {
   id: string;
   orderNumber: string;
@@ -87,6 +100,7 @@ function generateOrderNumber(): string {
  */
 export async function createOrder(
   userId: string,
+  shipping?: ShippingDetails,
 ): Promise<CreateOrderResult> {
   return prisma.$transaction(async (tx) => {
     // -----------------------------------------------------------------
@@ -179,6 +193,18 @@ export async function createOrder(
         subtotal,
         tax,
         total,
+        ...(shipping && {
+          shippingName: shipping.shippingName,
+          shippingAddress: shipping.shippingAddress,
+          shippingCity: shipping.shippingCity,
+          shippingState: shipping.shippingState,
+          shippingPincode: shipping.shippingPincode,
+          shippingPhone: shipping.shippingPhone,
+          billingAddress: shipping.billingAddress,
+          razorpayOrderId: shipping.razorpayOrderId,
+          razorpayPaymentId: shipping.razorpayPaymentId,
+          notes: shipping.notes,
+        }),
         items: {
           create: cart.items.map((item) => ({
             productId: item.product.id,

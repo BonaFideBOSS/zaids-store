@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { createOrder, OrderError } from "@/lib/order-service";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -136,6 +137,74 @@ export async function GET(request: NextRequest) {
     console.error("[GET /api/orders] Error:", error);
     return NextResponse.json(
       { error: "Failed to fetch orders." },
+      { status: 500 },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// POST /api/orders -- create order from cart after successful payment
+// ---------------------------------------------------------------------------
+
+const createOrderSchema = z.object({
+  shippingName: z.string().min(1),
+  shippingAddress: z.string().min(1),
+  shippingCity: z.string().min(1),
+  shippingState: z.string().min(1),
+  shippingPincode: z.string().regex(/^\d{6}$/),
+  shippingPhone: z.string().regex(/^[6-9]\d{9}$/),
+  billingAddress: z.string().optional(),
+  razorpayOrderId: z.string().min(1),
+  razorpayPaymentId: z.string().min(1),
+  notes: z.string().optional(),
+});
+
+export async function POST(request: NextRequest) {
+  try {
+    // -----------------------------------------------------------------------
+    // 1. Authenticate
+    // -----------------------------------------------------------------------
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+
+    if (!session) {
+      return NextResponse.json(
+        { error: "Authentication required." },
+        { status: 401 },
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. Parse and validate request body
+    // -----------------------------------------------------------------------
+    const body: unknown = await request.json();
+    const parsed = createOrderSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid order data.", details: parsed.error.flatten() },
+        { status: 400 },
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. Create order via order service
+    // -----------------------------------------------------------------------
+    const result = await createOrder(session.user.id, parsed.data);
+
+    return NextResponse.json(result, { status: 201 });
+  } catch (error) {
+    if (error instanceof OrderError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: 400 },
+      );
+    }
+
+    console.error("[POST /api/orders] Error:", error);
+    return NextResponse.json(
+      { error: "Failed to create order." },
       { status: 500 },
     );
   }
