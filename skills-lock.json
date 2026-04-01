@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "skills": {
+    "browse": {
+      "source": "ulpi-io/skills",
+      "sourceType": "github",
+      "computedHash": "e2408c2807941380db58dd7e19430f92aa5157480438771180fecf90b9db6835"
+    }
+  }
+}
