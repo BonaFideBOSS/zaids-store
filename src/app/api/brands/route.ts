@@ -11,6 +11,14 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = request.nextUrl;
 
+    // ?all=true — return every brand without pagination (admin listing)
+    if (searchParams.get("all") === "true") {
+      const brands = await prisma.brand.findMany({
+        orderBy: { name: "asc" },
+      });
+      return NextResponse.json({ data: brands });
+    }
+
     const page = Math.max(1, Number(searchParams.get("page")) || 1);
     const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit")) || 20));
     const skip = (page - 1) * limit;

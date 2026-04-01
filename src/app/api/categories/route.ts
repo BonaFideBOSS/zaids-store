@@ -40,6 +40,9 @@ export async function GET(request: NextRequest) {
         orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
         skip,
         take: limit,
+        ...(showAll && {
+          include: { _count: { select: { products: true } } },
+        }),
       }),
       prisma.category.count({ where }),
     ]);

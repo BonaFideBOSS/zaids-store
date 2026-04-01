@@ -12,5 +12,11 @@ node_modules
 # Docker persistent volumes
 postgres-data
 
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+
 # OS files
 .DS_Store
