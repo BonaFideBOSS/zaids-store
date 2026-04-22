@@ -1,0 +1,1022 @@
+{
+  "title": "Zaid's Store — Full-Stack E-Commerce Platform",
+  "branch": "feat/zaids-store",
+  "mode": "EXPANSION",
+  "overview": "A production-ready e-commerce platform for the Indian market where admins manage products, categories, and brands while customers browse, search, add to cart, and purchase via Razorpay. Built with Next.js 16, TypeScript, Prisma, Better Auth, Shadcn UI, Tailwind CSS, and Dockerized PostgreSQL. Product images are hosted on Gyazo with automatic background removal. All customer-facing content is customizable from the admin dashboard.",
+  "scopeChallenge": "Greenfield project with zero existing code. All 3 phases planned upfront in EXPANSION mode for production-ready quality. Key decisions: Better Auth v1.5+ (email/password + Google OAuth), Prisma ORM, Razorpay payments, Gyazo image hosting, @imgly/background-removal-node for server-side BG removal.",
+  "existingCodeLeverage": [
+    { "subProblem": "Project structure", "existingCode": "(none)", "action": "build" },
+    { "subProblem": "Authentication", "existingCode": "(none)", "action": "build" },
+    { "subProblem": "Database schema", "existingCode": "(none)", "action": "build" },
+    { "subProblem": "UI components", "existingCode": "(none)", "action": "build" },
+    { "subProblem": "Image upload", "existingCode": "(none)", "action": "build" },
+    { "subProblem": "Background removal", "existingCode": "(none)", "action": "build" },
+    { "subProblem": "Payment processing", "existingCode": "(none)", "action": "build" },
+    { "subProblem": "Docker infrastructure", "existingCode": "(none)", "action": "build" }
+  ],
+  "failureModes": [
+    { "risk": "Gyazo API rate limiting or downtime", "affectedTasks": ["TASK-016", "TASK-017", "TASK-018"], "mitigation": "Implement retry with exponential backoff; queue uploads; show clear error to admin" },
+    { "risk": "@imgly/background-removal-node memory usage on large images", "affectedTasks": ["TASK-016", "TASK-017"], "mitigation": "Resize images to max 2048px before processing; add memory limit in Docker; timeout after 30s" },
+    { "risk": "Razorpay signature verification failure", "affectedTasks": ["TASK-037", "TASK-038"], "mitigation": "Use constant-time comparison for HMAC; log verification failures for debugging" },
+    { "risk": "Cart race conditions (concurrent add/update)", "affectedTasks": ["TASK-031", "TASK-032"], "mitigation": "Use Prisma transactions with optimistic locking; upsert for cart items" },
+    { "risk": "Stock overselling on concurrent purchases", "affectedTasks": ["TASK-038"], "mitigation": "Use Prisma transaction with stock >= quantity check; reject if insufficient" },
+    { "risk": "Better Auth session cookie not forwarded in Server Components", "affectedTasks": ["TASK-006", "TASK-007"], "mitigation": "Use nextCookies() plugin; pass headers() to server-side session calls" },
+    { "risk": "Docker PostgreSQL data loss", "affectedTasks": ["TASK-001"], "mitigation": "Use named volume (not bind mount); document backup procedure" },
+    { "risk": "Next.js 16 middleware limitations (Edge runtime)", "affectedTasks": ["TASK-009"], "mitigation": "Use proxy.ts pattern for full Node.js runtime if needed; fallback to API-level auth checks" },
+    { "risk": "WYSIWYG editor SSR issues", "affectedTasks": ["TASK-019"], "mitigation": "Lazy-load editor with dynamic(() => import(...), { ssr: false })" },
+    { "risk": "Prisma connection pool exhaustion", "affectedTasks": ["TASK-004"], "mitigation": "Use global singleton pattern; configure pool size in DATABASE_URL" },
+    { "risk": "Guest-to-authenticated cart merge", "affectedTasks": ["TASK-031"], "mitigation": "Merge localStorage cart into DB cart on sign-in; if conflicts, keep higher quantity; clear localStorage after merge" },
+    { "risk": "Payment captured but order creation fails", "affectedTasks": ["TASK-037", "TASK-038"], "mitigation": "Webhook payment.captured retries order creation; if repeated failure, auto-refund via Razorpay SDK and notify admin" }
+  ],
+  "testCoverageMap": [
+    { "codepath": "Sign up / sign in / sign out flow", "coveringTask": "TASK-051", "testType": "e2e" },
+    { "codepath": "Admin route protection", "coveringTask": "TASK-051", "testType": "e2e" },
+    { "codepath": "Product CRUD (admin)", "coveringTask": "TASK-052", "testType": "e2e" },
+    { "codepath": "Product form validation", "coveringTask": "TASK-052", "testType": "e2e" },
+    { "codepath": "Add to cart / cart update", "coveringTask": "TASK-053", "testType": "e2e" },
+    { "codepath": "Checkout form validation", "coveringTask": "TASK-053", "testType": "e2e" },
+    { "codepath": "Razorpay payment signature verification", "coveringTask": "TASK-037", "testType": "unit" },
+    { "codepath": "Order creation transaction", "coveringTask": "TASK-038", "testType": "integration" },
+    { "codepath": "Cart race condition handling", "coveringTask": "TASK-031", "testType": "integration" },
+    { "codepath": "Image upload + background removal pipeline", "coveringTask": "TASK-017", "testType": "integration" },
+    { "codepath": "Category/Brand API validation", "coveringTask": "TASK-012", "testType": "unit" },
+    { "codepath": "Environment variable validation", "coveringTask": "TASK-003", "testType": "unit" },
+    { "codepath": "Order cancel/return + Razorpay refund", "coveringTask": "TASK-042", "testType": "integration" }
+  ],
+  "tasks": [
+    {
+      "id": "TASK-001",
+      "title": "Docker infrastructure setup",
+      "description": "Create Docker configuration for the application and PostgreSQL database. docker-compose.yml defines two services: Next.js app (multi-stage Dockerfile with Node.js 22 Alpine) and PostgreSQL 16 with persistent named volume and health checks.",
+      "type": "infra",
+      "effort": "M",
+      "priority": "P0",
+      "dependsOn": [],
+      "acceptanceCriteria": [
+        "docker compose up starts both Next.js app and PostgreSQL containers successfully",
+        "PostgreSQL data persists across container restarts via named volume",
+        "Build fails gracefully with clear error if .env file is missing required database variables"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["Dockerfile", "docker-compose.yml", ".dockerignore"],
+      "agent": "devops-docker-senior-engineer"
+    },
+    {
+      "id": "TASK-002",
+      "title": "Initialize Next.js 16 project with TypeScript and Tailwind",
+      "description": "Scaffold Next.js 16.x project using create-next-app@latest with TypeScript strict mode, Tailwind CSS, ESLint, App Router. Configure next.config.ts with Gyazo image domain (i.gyazo.com). Install core deps: prisma, @prisma/client, better-auth, razorpay, @imgly/background-removal-node, react-markdown, zod.",
+      "type": "infra",
+      "effort": "M",
+      "priority": "P0",
+      "dependsOn": [],
+      "acceptanceCriteria": [
+        "npm run dev starts development server on port 3000 without errors",
+        "TypeScript strict mode is enabled in tsconfig.json",
+        "Importing from non-existent path alias produces clear TS error"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["package.json", "next.config.ts", "tsconfig.json"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-003",
+      "title": "Environment configuration and validation",
+      "description": "Create .env.example with all required env vars (DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GYAZO_ACCESS_TOKEN, RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET, NEXT_PUBLIC_RAZORPAY_KEY_ID, NEXT_PUBLIC_APP_URL). Create Zod-based validation at src/lib/env.ts. Update .gitignore.",
+      "type": "infra",
+      "effort": "S",
+      "priority": "P0",
+      "dependsOn": ["TASK-002"],
+      "acceptanceCriteria": [
+        ".env.example documents every required variable with placeholder values and comments",
+        "Importing env from src/lib/env.ts returns fully typed environment variables",
+        "Application fails fast with descriptive error listing missing vars when required env var is absent"
+      ],
+      "filesToModify": [".gitignore"],
+      "filesToCreate": [".env.example", "src/lib/env.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-004",
+      "title": "Prisma schema and database client",
+      "description": "Define complete Prisma schema with all models: Better Auth tables (user, session, account, verification) + ecommerce (Category, Brand, Product, ProductImage, Cart, CartItem, Order, OrderItem, SiteSettings). PostgreSQL provider. Indexes on slug, email, status. Product: name, slug, description, price (Decimal), compareAtPrice, sku, stock, isFeatured, isActive, categoryId, brandId. SiteSettings: key-value pattern. Prisma client singleton at src/lib/prisma.ts. Use prisma db push for initial dev (greenfield — Docker volume can be wiped if schema iteration needed).",
+      "type": "feature",
+      "effort": "L",
+      "priority": "P0",
+      "dependsOn": ["TASK-001", "TASK-002"],
+      "acceptanceCriteria": [
+        "npx prisma generate succeeds and produces typed client with all models",
+        "npx prisma db push creates all tables in PostgreSQL without errors",
+        "Prisma client singleton prevents multiple instances in development (uses globalThis caching)"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["prisma/schema.prisma", "src/lib/prisma.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-005",
+      "title": "Install and configure Shadcn UI components",
+      "description": "Initialize Shadcn UI with npx shadcn@latest init. Install: Button, Input, Label, Card, Dialog, Sheet, Table, DropdownMenu, Select, Badge, Tabs, Form, Textarea, Separator, Avatar, Skeleton, Tooltip, Sonner. Configure components.json for src/components/ui path, New York style, zinc color scheme.",
+      "type": "infra",
+      "effort": "S",
+      "priority": "P0",
+      "dependsOn": ["TASK-002"],
+      "acceptanceCriteria": [
+        "All listed Shadcn components are installed in src/components/ui/",
+        "components.json specifies correct aliases and paths",
+        "Components render correctly with Tailwind styles"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["components.json"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-006",
+      "title": "Better Auth server configuration",
+      "description": "Configure Better Auth at src/lib/auth.ts with: Prisma adapter (PostgreSQL), email/password auth, Google OAuth social provider, admin plugin for RBAC. Set adminUserIds from env. Configure trustedOrigins from NEXT_PUBLIC_APP_URL. Create API catch-all at src/app/api/auth/[...all]/route.ts using toNextJsHandler. Enable nextCookies() plugin.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P0",
+      "dependsOn": ["TASK-003", "TASK-004"],
+      "acceptanceCriteria": [
+        "POST to /api/auth/sign-up/email creates a new user in the database",
+        "POST to /api/auth/sign-in/email returns valid session cookie for existing users",
+        "Returns 401 with clear error when signing in with incorrect credentials"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/lib/auth.ts", "src/app/api/auth/[...all]/route.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-007",
+      "title": "Better Auth client and React hooks",
+      "description": "Create auth client at src/lib/auth-client.ts using createAuthClient() with admin plugin. Create hook at src/hooks/use-session.ts wrapping authClient.useSession() with typed user/session/loading state. Export: signIn, signUp, signOut, signInWithGoogle.",
+      "type": "feature",
+      "effort": "S",
+      "priority": "P0",
+      "dependsOn": ["TASK-006"],
+      "acceptanceCriteria": [
+        "useSession() hook returns { user, session, isLoading } with correct TypeScript types",
+        "signOut() clears session and redirects to sign-in page",
+        "Hook returns { user: null, session: null, isLoading: false } when no session exists"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/lib/auth-client.ts", "src/hooks/use-session.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-008",
+      "title": "Authentication pages — Sign In and Sign Up",
+      "description": "Build sign-in and sign-up pages under (auth) route group with centered card layout. Each page: email/password form with Zod validation, Google sign-in button, link to switch between pages. Shared (auth)/layout.tsx with centered layout and store logo. Shadcn Form, Input, Button, Card. Inline validation errors and toast on server errors.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-005", "TASK-007"],
+      "acceptanceCriteria": [
+        "User can sign up with email/password and is redirected to store home page",
+        "Google sign-in button initiates OAuth flow (redirects to Google consent screen)",
+        "Form shows inline validation error for invalid email and password shorter than 8 chars"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/(auth)/sign-in/page.tsx", "src/app/(auth)/sign-up/page.tsx", "src/app/(auth)/layout.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-009",
+      "title": "Route protection middleware",
+      "description": "Create Next.js middleware at src/middleware.ts protecting /admin/* (requires admin role), /checkout and /orders (requires any auth). Use Better Auth getSessionCookie() for optimistic checks. Redirect unauthenticated to /sign-in?callbackUrl=<original>. Admin role verification via server-side session check.",
+      "type": "feature",
+      "effort": "S",
+      "priority": "P1",
+      "dependsOn": ["TASK-006"],
+      "acceptanceCriteria": [
+        "Unauthenticated user visiting /admin redirected to /sign-in?callbackUrl=%2Fadmin",
+        "Authenticated non-admin visiting /admin sees 403 forbidden page",
+        "After sign-in, user redirected back to original callbackUrl"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/middleware.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-010",
+      "title": "Admin layout shell with sidebar navigation",
+      "description": "Create admin layout at src/app/admin/layout.tsx with collapsible sidebar (src/components/admin/sidebar.tsx) with nav links: Dashboard, Products, Categories, Brands, Orders, Customers, Settings. Top header (src/components/admin/admin-header.tsx) with admin avatar, name, sign-out. Responsive hamburger on mobile.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-005", "TASK-009"],
+      "acceptanceCriteria": [
+        "Admin layout renders sidebar with all nav links and active state highlighting",
+        "Hamburger icon on mobile toggles sidebar overlay",
+        "Sidebar collapses gracefully on viewport < 768px"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/admin/layout.tsx", "src/components/admin/sidebar.tsx", "src/components/admin/admin-header.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-011",
+      "title": "Admin dashboard overview page",
+      "description": "Create admin dashboard at src/app/admin/page.tsx with stats component (src/components/admin/dashboard-stats.tsx) showing: total products, total orders, total revenue, total customers. Prisma aggregations in Server Component. Grid of Shadcn Cards with icons.",
+      "type": "feature",
+      "effort": "S",
+      "priority": "P1",
+      "dependsOn": ["TASK-010"],
+      "acceptanceCriteria": [
+        "Dashboard displays 4 stat cards with correct data from database",
+        "Stats show 0 gracefully when database is empty",
+        "Page loads within 1 second with server-side rendering"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/admin/page.tsx", "src/components/admin/dashboard-stats.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-012",
+      "title": "Category CRUD API routes",
+      "description": "Create API routes at src/app/api/categories/route.ts (GET list + POST create) and src/app/api/categories/[id]/route.ts (GET + PUT + DELETE). GET public. POST/PUT/DELETE require admin auth. Auto-generate slugs. Pagination on GET.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-004", "TASK-006"],
+      "acceptanceCriteria": [
+        "GET /api/categories returns paginated list with total count",
+        "POST /api/categories with admin auth creates category with auto-generated slug",
+        "POST /api/categories without auth returns 401; non-admin returns 403"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/api/categories/route.ts", "src/app/api/categories/[id]/route.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-013",
+      "title": "Category management admin UI",
+      "description": "Create category page at src/app/admin/categories/page.tsx with data table (name, slug, product count, status, actions). Dialog form (src/components/admin/category-form.tsx) for create/edit: name, description, image URL, display order, active toggle. Shadcn Dialog, Form, Table. Inline delete with confirmation.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-010", "TASK-012"],
+      "acceptanceCriteria": [
+        "Admin can create category via dialog and see it in table",
+        "Admin can edit category and changes persist after refresh",
+        "Deleting category with associated products shows warning dialog"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/admin/categories/page.tsx", "src/components/admin/category-form.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-014",
+      "title": "Brand CRUD API routes",
+      "description": "Create API routes at src/app/api/brands/route.ts (GET + POST) and src/app/api/brands/[id]/route.ts (GET + PUT + DELETE). Same auth pattern as categories. Auto-generate slugs. Pagination.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-004", "TASK-006"],
+      "acceptanceCriteria": [
+        "GET /api/brands returns paginated list sorted by name",
+        "PUT /api/brands/:id updates brand and regenerates slug if name changed",
+        "DELETE /api/brands/:id returns 400 if brand has associated products"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/api/brands/route.ts", "src/app/api/brands/[id]/route.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-015",
+      "title": "Brand management admin UI",
+      "description": "Create brand page at src/app/admin/brands/page.tsx with data table and dialog form (src/components/admin/brand-form.tsx) for create/edit: name, description, logo URL, active toggle. Same patterns as category management.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-010", "TASK-014"],
+      "acceptanceCriteria": [
+        "Admin can create, edit, and delete brands",
+        "Brand logo displays as thumbnail in table",
+        "Form validation prevents saving brand with empty name"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/admin/brands/page.tsx", "src/components/admin/brand-form.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-016",
+      "title": "Image services — Gyazo upload and background removal",
+      "description": "Create src/lib/gyazo.ts for uploading to Gyazo (POST https://upload.gyazo.com/api/upload with bearer token, returns {url, image_id, permalink_url}). Create src/lib/background-removal.ts using @imgly/background-removal-node (accepts Buffer, returns PNG Buffer with transparent bg). Typed async functions with error handling.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-003"],
+      "acceptanceCriteria": [
+        "uploadToGyazo(buffer, filename) uploads and returns Gyazo URL",
+        "removeBackground(buffer) returns PNG buffer with transparent background",
+        "Gyazo upload returns descriptive error when access token is invalid"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/lib/gyazo.ts", "src/lib/background-removal.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-017",
+      "title": "Image upload API route",
+      "description": "Create src/app/api/upload/route.ts accepting multipart form data. Pipeline: receive file → optionally remove bg (removeBg=true param) → upload to Gyazo → return URL. Require admin auth. Validate type (JPEG, PNG, WebP) and size (max 10MB).",
+      "type": "feature",
+      "effort": "S",
+      "priority": "P1",
+      "dependsOn": ["TASK-016", "TASK-006"],
+      "acceptanceCriteria": [
+        "POST with valid image returns { url, imageId } from Gyazo",
+        "POST with removeBg=true processes background removal before upload",
+        "POST with 15MB file returns 413 with File too large error"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/api/upload/route.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-018",
+      "title": "Multi-image upload component with background removal",
+      "description": "Create src/components/admin/image-upload.tsx with drag-and-drop multi-image upload. Each image: progress indicator, preview thumbnail, Remove Background toggle, delete button. Create src/components/admin/image-preview.tsx for thumbnail grid with drag-to-reorder. Uploads to /api/upload, returns array of Gyazo URLs.",
+      "type": "feature",
+      "effort": "L",
+      "priority": "P1",
+      "dependsOn": ["TASK-017", "TASK-005"],
+      "acceptanceCriteria": [
+        "User can drag-and-drop multiple images and see upload progress",
+        "Toggling Remove Background re-uploads with transparent background",
+        "Uploading non-image file shows inline error without crashing"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/components/admin/image-upload.tsx", "src/components/admin/image-preview.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-019",
+      "title": "WYSIWYG markdown editor component",
+      "description": "Create src/components/admin/markdown-editor.tsx using @uiw/react-md-editor or similar. Toolbar: headings, bold, italic, lists, links, images, code. Accepts value/onChange props. Edit and preview modes. Styled to match Shadcn. Lazy-loaded with dynamic import (ssr: false).",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-005"],
+      "acceptanceCriteria": [
+        "Editor renders with toolbar supporting headings, bold, italic, lists, links",
+        "Preview mode shows rendered markdown correctly",
+        "Empty editor with required validation shows error state on form submit"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/components/admin/markdown-editor.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-020",
+      "title": "Product CRUD API routes",
+      "description": "Create src/app/api/products/route.ts (GET + POST) and src/app/api/products/[id]/route.ts (GET + PUT + DELETE). GET public with pagination, filtering (category/brand/price range), search by name, sorting. POST/PUT/DELETE require admin. POST/PUT accept product fields + image URL array for ProductImage records. Auto-generate slug.",
+      "type": "feature",
+      "effort": "L",
+      "priority": "P1",
+      "dependsOn": ["TASK-004", "TASK-006"],
+      "acceptanceCriteria": [
+        "GET /api/products?category=electronics&sort=price_asc&page=1 returns filtered sorted paginated results",
+        "POST creates product with multiple ProductImage records in single transaction",
+        "GET /api/products/:id returns product with images, category, brand relations"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/api/products/route.ts", "src/app/api/products/[id]/route.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-021",
+      "title": "Product create/edit form page",
+      "description": "Create src/app/admin/products/new/page.tsx and shared form at src/components/admin/product-form.tsx. Fields: name, slug (auto), description (WYSIWYG), price, compare-at price, SKU, stock, category dropdown, brand dropdown, featured toggle, active toggle, multi-image uploader. Zod validation. Submit via product API.",
+      "type": "feature",
+      "effort": "L",
+      "priority": "P1",
+      "dependsOn": ["TASK-010", "TASK-018", "TASK-019", "TASK-020"],
+      "acceptanceCriteria": [
+        "Admin can fill all fields including images and description, submit to create product",
+        "Category and brand dropdowns load options from API dynamically",
+        "Form shows validation errors for missing name, negative price, duplicate SKU"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/admin/products/new/page.tsx", "src/components/admin/product-form.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-022",
+      "title": "Product list page (admin)",
+      "description": "Create src/app/admin/products/page.tsx with data table (src/components/admin/product-table.tsx): thumbnail, name, price, stock, category, brand, status, actions (edit/delete). Search bar, category/brand filters, New Product button. Bulk actions (delete selected, toggle active).",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-010", "TASK-020"],
+      "acceptanceCriteria": [
+        "Product table displays all columns, sortable by name and price",
+        "Search filters products by name with debounce",
+        "Deleting product with existing order items shows warning"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/admin/products/page.tsx", "src/components/admin/product-table.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-023",
+      "title": "Product edit page (admin)",
+      "description": "Create src/app/admin/products/[id]/edit/page.tsx loading existing product data including images, rendering shared product form in edit mode. PUT on submit. Handle nonexistent product ID with notFound().",
+      "type": "feature",
+      "effort": "S",
+      "priority": "P1",
+      "dependsOn": ["TASK-021"],
+      "acceptanceCriteria": [
+        "Edit page loads with all existing product data pre-filled including images",
+        "Saving updates persists changes and shows success toast",
+        "Navigating to nonexistent product ID shows 404 page"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/admin/products/[id]/edit/page.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-024",
+      "title": "Public storefront layout",
+      "description": "Create src/app/(store)/layout.tsx with header (src/components/store/header.tsx): logo, nav (Home, Products), search bar, cart icon with count badge, user menu (sign in/orders/sign out). Footer (src/components/store/footer.tsx) with copyright. Responsive hamburger on mobile.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-005", "TASK-007"],
+      "acceptanceCriteria": [
+        "Store layout renders header with nav, search, cart icon, user menu",
+        "Cart badge shows correct item count (0 when empty)",
+        "Mobile hamburger opens navigation overlay on viewport < 768px"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/(store)/layout.tsx", "src/components/store/header.tsx", "src/components/store/footer.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-025",
+      "title": "Product card component",
+      "description": "Create src/components/store/product-card.tsx: product image (first image, fallback placeholder), name, price (strikethrough compare-at), category badge, Add to Cart button. Hover effects. Links to PDP. Next.js Image with Gyazo domain.",
+      "type": "feature",
+      "effort": "S",
+      "priority": "P1",
+      "dependsOn": ["TASK-005"],
+      "acceptanceCriteria": [
+        "Card displays product image, name, price, category badge",
+        "Compare-at price shows strikethrough with discount percentage",
+        "Card renders with placeholder when product has no images"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/components/store/product-card.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-026",
+      "title": "Home page — hero section and featured products",
+      "description": "Create src/app/(store)/page.tsx with hero section (src/components/store/hero-section.tsx) from SiteSettings and featured products (src/components/store/featured-products.tsx) querying isFeatured: true. Server Components for data fetching. Horizontal scrollable product card grid.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-024", "TASK-025", "TASK-020"],
+      "acceptanceCriteria": [
+        "Home page renders hero banner from SiteSettings (or defaults)",
+        "Featured products section shows up to 8 products in scrollable row",
+        "Page renders correctly with zero featured products"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/(store)/page.tsx", "src/components/store/hero-section.tsx", "src/components/store/featured-products.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-027",
+      "title": "Home page — categories and brands sections",
+      "description": "Add categories section (src/components/store/categories-section.tsx) with category cards in grid, and brands section (src/components/store/brands-section.tsx) with brand logos in scrollable row. Link to PLP filtered by selection. Update home page to include both sections.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-026", "TASK-012", "TASK-014"],
+      "acceptanceCriteria": [
+        "Categories section shows active categories as clickable cards",
+        "Clicking category navigates to /products?category=<slug>",
+        "Both sections handle empty state gracefully"
+      ],
+      "filesToModify": ["src/app/(store)/page.tsx"],
+      "filesToCreate": ["src/components/store/categories-section.tsx", "src/components/store/brands-section.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-028",
+      "title": "PLP — product listing page with grid",
+      "description": "Create src/app/(store)/products/page.tsx with product grid (src/components/store/product-grid.tsx). Responsive grid (4 col desktop, 2 mobile). Server Components with URL search params. Total count, current filters, pagination. Support category/brand query params.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-024", "TASK-025", "TASK-020"],
+      "acceptanceCriteria": [
+        "/products shows all active products in responsive grid with pagination",
+        "/products?category=electronics shows only that category",
+        "Empty results show 'No products found' with filter adjustment suggestion"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/(store)/products/page.tsx", "src/components/store/product-grid.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-029",
+      "title": "PLP — search and filter sidebar",
+      "description": "Add filter sidebar (src/components/store/filter-sidebar.tsx): search input, category checkboxes, brand checkboxes, price range slider, Clear filters. Search bar (src/components/store/search-bar.tsx) with debounced URL param updates. Filters sync with URL for shareable links.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-028"],
+      "acceptanceCriteria": [
+        "Search bar filters products by name with 300ms debounce",
+        "Selecting multiple categories shows products matching any selected",
+        "Price range filter bounds results; min > max shows validation hint"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/components/store/search-bar.tsx", "src/components/store/filter-sidebar.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-030",
+      "title": "PDP — product detail page",
+      "description": "Create src/app/(store)/products/[slug]/page.tsx with image gallery (src/components/store/product-gallery.tsx) with thumbnails + main image, and product info (src/components/store/product-info.tsx): name, price, description (react-markdown), category, brand, stock, Add to Cart with quantity. generateMetadata for SEO. notFound() for invalid slugs.",
+      "type": "feature",
+      "effort": "L",
+      "priority": "P1",
+      "dependsOn": ["TASK-024", "TASK-020"],
+      "acceptanceCriteria": [
+        "PDP displays images in gallery with clickable thumbnail navigation",
+        "Markdown description renders headings, bold, lists, links correctly",
+        "Visiting /products/nonexistent-slug returns 404 page"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/(store)/products/[slug]/page.tsx", "src/components/store/product-gallery.tsx", "src/components/store/product-info.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-031",
+      "title": "Cart API routes and state management",
+      "description": "Create src/app/api/cart/route.ts (GET + POST add item), src/app/api/cart/[itemId]/route.ts (PUT quantity + DELETE). Client cart store at src/lib/cart-store.ts: syncs with API for auth users, localStorage for guests. Exposes: items, totalCount, totalPrice, addItem, updateQuantity, removeItem, clearCart.",
+      "type": "feature",
+      "effort": "L",
+      "priority": "P1",
+      "dependsOn": ["TASK-004", "TASK-006"],
+      "acceptanceCriteria": [
+        "Auth user cart persists in database across visits",
+        "Guest cart persists in localStorage across refreshes",
+        "Adding existing item increments quantity instead of duplicating"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/api/cart/route.ts", "src/app/api/cart/[itemId]/route.ts", "src/lib/cart-store.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-032",
+      "title": "Add to Cart button component",
+      "description": "Create src/components/store/add-to-cart-button.tsx: adds product to cart (qty 1 or specified). Loading spinner during API call, success animation, disabled when out of stock. Integrates with cart store.",
+      "type": "feature",
+      "effort": "S",
+      "priority": "P1",
+      "dependsOn": ["TASK-031", "TASK-005"],
+      "acceptanceCriteria": [
+        "Click adds product and shows success feedback",
+        "Shows 'Out of Stock' (disabled) when stock is 0",
+        "Double-clicks don't add item twice (debounced/disabled during call)"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/components/store/add-to-cart-button.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-033",
+      "title": "Cart page UI",
+      "description": "Create src/app/(store)/cart/page.tsx with items list (src/components/store/cart-items.tsx): image, name, price, qty adjuster, line total, remove. Summary sidebar (src/components/store/cart-summary.tsx): subtotal, tax, total, Proceed to Checkout. Empty cart message with browse link.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-031", "TASK-024"],
+      "acceptanceCriteria": [
+        "Cart page shows all items with correct prices and quantities",
+        "Changing quantity updates line total and summary in real-time",
+        "Empty cart shows 'Your cart is empty' with Continue Shopping link"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/(store)/cart/page.tsx", "src/components/store/cart-items.tsx", "src/components/store/cart-summary.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-034",
+      "title": "Checkout page and shipping form",
+      "description": "Create src/app/(store)/checkout/page.tsx with form (src/components/store/checkout-form.tsx): shipping address (name, line1/2, city, state, pincode, phone), billing (same-as-shipping toggle), order notes. Require auth. Cart summary sidebar. Place Order triggers Razorpay.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-033", "TASK-007", "TASK-036"],
+      "acceptanceCriteria": [
+        "Checkout form validates all required shipping fields with Zod",
+        "Same as shipping toggle copies address to billing fields",
+        "Unauthenticated user redirected to sign-in with callbackUrl"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/(store)/checkout/page.tsx", "src/components/store/checkout-form.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-035",
+      "title": "Razorpay server integration — order creation",
+      "description": "Create Razorpay service at src/lib/razorpay.ts initializing SDK with key_id/key_secret. Create src/app/api/payments/create-order/route.ts: validate cart total, create Razorpay order (amount in paise, INR, receipt), return order ID. Require auth.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-003", "TASK-004"],
+      "acceptanceCriteria": [
+        "POST /api/payments/create-order returns { orderId, amount, currency }",
+        "Amount correctly converted to paise (x100)",
+        "Returns 400 if cart empty or total mismatch"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/lib/razorpay.ts", "src/app/api/payments/create-order/route.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-036",
+      "title": "Razorpay client checkout component",
+      "description": "Create src/components/store/razorpay-checkout.tsx and src/hooks/use-razorpay.ts: load checkout.js dynamically, open payment modal (key, amount, currency, order_id, prefill email/name), handle success/failure. On success call verify endpoint. On failure show error toast.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-035"],
+      "acceptanceCriteria": [
+        "Razorpay modal opens with correct amount and prefilled user details",
+        "Successful payment triggers verification call with payment_id, order_id, signature",
+        "Modal close/failure shows error without crashing checkout"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/components/store/razorpay-checkout.tsx", "src/hooks/use-razorpay.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-037",
+      "title": "Payment verification and Razorpay webhook",
+      "description": "Create src/app/api/payments/verify/route.ts: verify Razorpay signature using HMAC SHA256 (order_id|payment_id signed with key_secret). Create src/app/api/webhooks/razorpay/route.ts: handle payment.captured/failed events, validate webhook signature, update order status. Both security-critical.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-035"],
+      "acceptanceCriteria": [
+        "Verify endpoint confirms valid payment signature",
+        "Verify endpoint rejects tampered signature with 400",
+        "Webhook validates signature and ignores invalid requests"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/api/payments/verify/route.ts", "src/app/api/webhooks/razorpay/route.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-038",
+      "title": "Order creation service and API routes",
+      "description": "Create src/lib/order-service.ts with createOrder: creates Order+OrderItems (snapshot product data), links Razorpay payment, clears cart, decrements stock — all in Prisma transaction. Create src/app/api/orders/route.ts (GET user orders) and src/app/api/orders/[id]/route.ts (GET single). Statuses: pending, confirmed, processing, shipped, delivered, cancelled, returned.",
+      "type": "feature",
+      "effort": "L",
+      "priority": "P1",
+      "dependsOn": ["TASK-004", "TASK-037"],
+      "acceptanceCriteria": [
+        "createOrder atomically creates order, items, clears cart, decrements stock",
+        "GET /api/orders returns only authenticated user's orders",
+        "Transaction rolls back if stock insufficient for any item"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/lib/order-service.ts", "src/app/api/orders/route.ts", "src/app/api/orders/[id]/route.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-039",
+      "title": "Order confirmation page",
+      "description": "Create src/app/(store)/checkout/success/page.tsx: thank you message, order number, order summary, estimated delivery, View My Orders link. Fetch order from query params. Handle invalid/missing order ID.",
+      "type": "feature",
+      "effort": "S",
+      "priority": "P1",
+      "dependsOn": ["TASK-038", "TASK-024"],
+      "acceptanceCriteria": [
+        "Page displays order number, items, total after successful payment",
+        "Invalid/missing order ID shows appropriate message",
+        "Includes Continue Shopping link"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/(store)/checkout/success/page.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-040",
+      "title": "Customer orders list page",
+      "description": "Create src/app/(store)/orders/page.tsx with order cards (src/components/store/order-card.tsx): order number, date, status badge (color-coded), items, total, View Details link. Most recent first. Status filter tabs (All, Active, Completed, Cancelled). Require auth.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-038", "TASK-024"],
+      "acceptanceCriteria": [
+        "Orders page lists all user orders, most recent first",
+        "Status badges color-coded (green=delivered, yellow=processing, red=cancelled)",
+        "No orders shows 'No orders yet' with Start Shopping link"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/(store)/orders/page.tsx", "src/components/store/order-card.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-041",
+      "title": "Customer order detail page",
+      "description": "Create src/app/(store)/orders/[id]/page.tsx with order detail (src/components/store/order-detail.tsx): status timeline, items (image/name/qty/price), shipping address, payment info, total, Cancel/Return buttons (when applicable). Verify order belongs to auth user.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-038", "TASK-024"],
+      "acceptanceCriteria": [
+        "Order detail shows full status timeline with timestamps",
+        "Cancel button only for pending/confirmed orders",
+        "Accessing another user's order returns 404 (not 403)"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/(store)/orders/[id]/page.tsx", "src/components/store/order-detail.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-042",
+      "title": "Cancel and return order API routes",
+      "description": "Create src/app/api/orders/[id]/cancel/route.ts (POST, auth, pending/confirmed only) and src/app/api/orders/[id]/return/route.ts (POST, auth, delivered within 7 days). Cancel restores stock. Both initiate Razorpay refund via SDK.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P2",
+      "dependsOn": ["TASK-038"],
+      "acceptanceCriteria": [
+        "Cancelling pending order restores stock and initiates Razorpay refund",
+        "Return fails for orders delivered >7 days ago with clear error",
+        "Cancelling shipped order returns 400"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/api/orders/[id]/cancel/route.ts", "src/app/api/orders/[id]/return/route.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-043",
+      "title": "Admin order list page",
+      "description": "Create src/app/admin/orders/page.tsx with orders table (src/components/admin/order-table.tsx): order number, customer, status, items, total, date, actions. Filters by status/date/search. Sortable columns.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-010", "TASK-038"],
+      "acceptanceCriteria": [
+        "Admin sees all orders across all customers with pagination",
+        "Filtering by status shows matching orders only",
+        "Search by customer email returns matching orders"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/admin/orders/page.tsx", "src/components/admin/order-table.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-044",
+      "title": "Admin order detail and status management",
+      "description": "Create src/app/admin/orders/[id]/page.tsx with status updater (src/components/admin/order-status-updater.tsx). Full order info: customer, items, addresses, payment, timeline. Status flow: confirmed→processing→shipped→delivered. Refund button triggers Razorpay refund.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-043"],
+      "acceptanceCriteria": [
+        "Admin can update order status through allowed flow",
+        "Status cannot move backwards (delivered→processing blocked)",
+        "Refund button initiates Razorpay refund and updates status"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/admin/orders/[id]/page.tsx", "src/components/admin/order-status-updater.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-045",
+      "title": "Admin customer/user list page",
+      "description": "Create src/app/admin/customers/page.tsx with users table (src/components/admin/customer-table.tsx): name, email, role, order count, total spent, join date, actions. Better Auth admin plugin listUsers. Search by name/email, filter by role. Ban/unban from list.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P1",
+      "dependsOn": ["TASK-010", "TASK-006"],
+      "acceptanceCriteria": [
+        "Admin sees all users with order count and total spent",
+        "Search filters by name or email",
+        "Banning user prevents them from signing in"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/admin/customers/page.tsx", "src/components/admin/customer-table.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-046",
+      "title": "Admin user detail and role management",
+      "description": "Create src/app/admin/customers/[id]/page.tsx with role manager (src/components/admin/role-manager.tsx). Show: profile, order history, status. Admin can: change role (user↔admin), ban/unban with expiry, view sessions. Better Auth admin plugin APIs.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P2",
+      "dependsOn": ["TASK-045"],
+      "acceptanceCriteria": [
+        "Admin can promote user to admin role, effective immediately",
+        "Admin cannot demote themselves (prevents lockout)",
+        "Ban with expiry auto-unbans after expiry"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/admin/customers/[id]/page.tsx", "src/components/admin/role-manager.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-047",
+      "title": "Admin site settings and customization",
+      "description": "Create src/app/admin/settings/page.tsx with form (src/components/admin/site-settings-form.tsx) and API at src/app/api/settings/route.ts. Settings: store name, hero banner text/image, featured section title, announcement bar, footer text. SiteSettings key-value model. Public GET, admin PUT.",
+      "type": "feature",
+      "effort": "M",
+      "priority": "P2",
+      "dependsOn": ["TASK-010", "TASK-004"],
+      "acceptanceCriteria": [
+        "Admin updates store name, reflected in storefront header",
+        "Settings persist to DB and storefront reflects on next load",
+        "GET /api/settings returns settings without auth"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/admin/settings/page.tsx", "src/components/admin/site-settings-form.tsx", "src/app/api/settings/route.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-048",
+      "title": "Prisma seed script",
+      "description": "Create prisma/seed.ts: 1 admin user, 5 categories, 5 brands, 20 sample products with placeholder images, default SiteSettings. Register seed in package.json. Use createMany. Idempotent.",
+      "type": "chore",
+      "effort": "S",
+      "priority": "P2",
+      "dependsOn": ["TASK-004"],
+      "acceptanceCriteria": [
+        "npx prisma db seed populates all tables",
+        "Running twice doesn't create duplicates (idempotent)",
+        "All products have at least one image and valid category/brand"
+      ],
+      "filesToModify": ["package.json"],
+      "filesToCreate": ["prisma/seed.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-049",
+      "title": "Loading and error boundary pages",
+      "description": "Create src/app/(store)/loading.tsx (skeleton with product card placeholders), src/app/(store)/error.tsx (friendly error with retry), src/app/admin/error.tsx (admin error with details). Shadcn Skeleton. Error boundaries log and show friendly messages.",
+      "type": "feature",
+      "effort": "S",
+      "priority": "P2",
+      "dependsOn": ["TASK-024", "TASK-010"],
+      "acceptanceCriteria": [
+        "Navigating store pages shows skeleton loading state",
+        "Runtime error shows friendly error with Try Again button",
+        "Error boundary catches errors without crashing entire app"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["src/app/(store)/loading.tsx", "src/app/(store)/error.tsx", "src/app/admin/error.tsx"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-050",
+      "title": "SEO metadata and OpenGraph tags",
+      "description": "Create src/lib/metadata.ts with helpers for page-specific metadata. Update root src/app/layout.tsx with default metadata from SiteSettings. Product pages use generateMetadata with product name, description, first image for social sharing.",
+      "type": "feature",
+      "effort": "S",
+      "priority": "P2",
+      "dependsOn": ["TASK-002"],
+      "acceptanceCriteria": [
+        "Every page has unique <title> tag",
+        "Product pages include OpenGraph tags with image",
+        "Default metadata uses SiteSettings (falls back to 'Zaid's Store')"
+      ],
+      "filesToModify": ["src/app/layout.tsx"],
+      "filesToCreate": ["src/lib/metadata.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-051",
+      "title": "E2E tests — authentication flow",
+      "description": "Set up Playwright. Create tests/e2e/auth.spec.ts: sign up→redirect home, sign in→redirect home, wrong password→error, admin without auth→redirect, sign out→redirect. Configure playwright.config.ts.",
+      "type": "test",
+      "effort": "M",
+      "priority": "P3",
+      "dependsOn": ["TASK-008"],
+      "acceptanceCriteria": [
+        "All 5 auth flow tests pass against dev server",
+        "Tests clean up created users after each run",
+        "Tests run headless via npx playwright test"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["tests/e2e/auth.spec.ts", "playwright.config.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-052",
+      "title": "E2E tests — product management",
+      "description": "Create tests/e2e/admin-products.spec.ts: admin creates product→appears in list, edits name→persists, deletes→removed, duplicate SKU→error. Sign in as admin before each test.",
+      "type": "test",
+      "effort": "M",
+      "priority": "P3",
+      "dependsOn": ["TASK-021", "TASK-022"],
+      "acceptanceCriteria": [
+        "All 4 product management tests pass",
+        "Tests use pre-seeded admin account",
+        "Tests clean up created products"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["tests/e2e/admin-products.spec.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-053",
+      "title": "E2E tests — checkout flow",
+      "description": "Create tests/e2e/checkout.spec.ts: add to cart→shows item, checkout→form displays, shipping validation, empty cart message. Mock Razorpay for payment step.",
+      "type": "test",
+      "effort": "M",
+      "priority": "P3",
+      "dependsOn": ["TASK-034", "TASK-036"],
+      "acceptanceCriteria": [
+        "Cart and checkout tests pass with mocked Razorpay",
+        "Verify cart item count updates correctly",
+        "Verify checkout form validation for required fields"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["tests/e2e/checkout.spec.ts"],
+      "agent": "nextjs-senior-engineer"
+    },
+    {
+      "id": "TASK-054",
+      "title": "Google OAuth setup documentation",
+      "description": "Create docs/google-oauth-setup.md: step-by-step Google Cloud Console setup, enable Identity API, OAuth consent screen, create client ID, set redirect URIs (<APP_URL>/api/auth/callback/google), copy to .env. Troubleshooting section.",
+      "type": "docs",
+      "effort": "S",
+      "priority": "P3",
+      "dependsOn": ["TASK-006"],
+      "acceptanceCriteria": [
+        "Documentation covers complete setup from Google Cloud to working sign-in",
+        "Includes exact redirect URI format for Better Auth",
+        "Troubleshooting covers redirect_uri_mismatch and access_denied"
+      ],
+      "filesToModify": [],
+      "filesToCreate": ["docs/google-oauth-setup.md"],
+      "agent": "general-purpose"
+    }
+  ],
+  "dependencies": {
+    "TASK-001": [],
+    "TASK-002": [],
+    "TASK-003": [],
+    "TASK-004": [],
+    "TASK-005": ["TASK-002"],
+    "TASK-006": ["TASK-003", "TASK-004"],
+    "TASK-007": ["TASK-006"],
+    "TASK-008": ["TASK-005", "TASK-007"],
+    "TASK-009": ["TASK-006"],
+    "TASK-010": ["TASK-005", "TASK-009"],
+    "TASK-011": ["TASK-010"],
+    "TASK-012": ["TASK-004", "TASK-006"],
+    "TASK-013": ["TASK-010", "TASK-012"],
+    "TASK-014": ["TASK-004", "TASK-006"],
+    "TASK-015": ["TASK-010", "TASK-014"],
+    "TASK-016": ["TASK-003"],
+    "TASK-017": ["TASK-016", "TASK-006"],
+    "TASK-018": ["TASK-017", "TASK-005"],
+    "TASK-019": ["TASK-005"],
+    "TASK-020": ["TASK-004", "TASK-006"],
+    "TASK-021": ["TASK-010", "TASK-018", "TASK-019", "TASK-020"],
+    "TASK-022": ["TASK-010", "TASK-020"],
+    "TASK-023": ["TASK-021"],
+    "TASK-024": ["TASK-005", "TASK-007"],
+    "TASK-025": ["TASK-005"],
+    "TASK-026": ["TASK-024", "TASK-025", "TASK-020"],
+    "TASK-027": ["TASK-026", "TASK-012", "TASK-014"],
+    "TASK-028": ["TASK-024", "TASK-025", "TASK-020"],
+    "TASK-029": ["TASK-028"],
+    "TASK-030": ["TASK-024", "TASK-020"],
+    "TASK-031": ["TASK-004", "TASK-006"],
+    "TASK-032": ["TASK-031", "TASK-005"],
+    "TASK-033": ["TASK-031", "TASK-024"],
+    "TASK-034": ["TASK-033", "TASK-007", "TASK-036"],
+    "TASK-035": ["TASK-003", "TASK-004"],
+    "TASK-036": ["TASK-035"],
+    "TASK-037": ["TASK-035"],
+    "TASK-038": ["TASK-004", "TASK-037"],
+    "TASK-039": ["TASK-038", "TASK-024"],
+    "TASK-040": ["TASK-038", "TASK-024"],
+    "TASK-041": ["TASK-038", "TASK-024"],
+    "TASK-042": ["TASK-038"],
+    "TASK-043": ["TASK-010", "TASK-038"],
+    "TASK-044": ["TASK-043"],
+    "TASK-045": ["TASK-010", "TASK-006"],
+    "TASK-046": ["TASK-045"],
+    "TASK-047": ["TASK-010", "TASK-004"],
+    "TASK-048": ["TASK-004"],
+    "TASK-049": ["TASK-024", "TASK-010"],
+    "TASK-050": ["TASK-002"],
+    "TASK-051": ["TASK-008"],
+    "TASK-052": ["TASK-021", "TASK-022"],
+    "TASK-053": ["TASK-034", "TASK-036"],
+    "TASK-054": ["TASK-006"]
+  }
+}

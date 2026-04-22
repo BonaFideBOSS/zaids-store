@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { z } from "zod/v4";
@@ -31,6 +31,14 @@ const signInSchema = z.object({
 type FieldErrors = Partial<Record<"email" | "password", string>>;
 
 export default function SignInPage() {
+  return (
+    <Suspense fallback={<Card><CardContent className="p-6 flex justify-center"><Spinner /></CardContent></Card>}>
+      <SignInContent />
+    </Suspense>
+  );
+}
+
+function SignInContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const callbackUrl = searchParams.get("callbackUrl") ?? "/";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -151,6 +151,14 @@ function ErrorState({
 // ---------------------------------------------------------------------------
 
 export default function CheckoutSuccessPage() {
+  return (
+    <Suspense fallback={<div className="flex justify-center p-12"><Spinner /></div>}>
+      <CheckoutSuccessContent />
+    </Suspense>
+  );
+}
+
+function CheckoutSuccessContent() {
   const searchParams = useSearchParams();
   const orderId = searchParams.get("orderId");
 

@@ -34,6 +34,16 @@ services:
       dockerfile: Dockerfile
       args:
         DATABASE_URL: postgresql://postgres:postgres@db:5432/zaids_store
+        BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-local-dev-secret-key-minimum-32-characters-long}
+        BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+        GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-placeholder}
+        GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-placeholder}
+        GYAZO_ACCESS_TOKEN: ${GYAZO_ACCESS_TOKEN:-placeholder}
+        RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-placeholder}
+        RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-placeholder}
+        RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-placeholder}
+        NEXT_PUBLIC_RAZORPAY_KEY_ID: ${NEXT_PUBLIC_RAZORPAY_KEY_ID:-placeholder}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
     container_name: zaids-store-app
     restart: unless-stopped
     ports:
@@ -47,7 +57,7 @@ services:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/"]
+      test: ["CMD", "node", "-e", "const http = require('http'); http.get('http://localhost:3000/', (r) => { process.exit(r.statusCode < 400 ? 0 : 1) }).on('error', () => process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3

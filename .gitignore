@@ -20,3 +20,4 @@ postgres-data
 
 # OS files
 .DS_Store
+.kiro/worktrees/
