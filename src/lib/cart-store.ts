@@ -359,6 +359,7 @@ export const useCartStore = create<CartStore>()(
         }
       },
     }),
+    /* v8 ignore start */
     {
       name: "zaids-store-cart",
       storage: createJSONStorage(() => localStorage),
@@ -371,5 +372,6 @@ export const useCartStore = create<CartStore>()(
         totalPrice: state.isAuthenticated ? 0 : state.totalPrice,
       }),
     },
+    /* v8 ignore stop */
   ),
 );

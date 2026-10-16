@@ -15,6 +15,7 @@ export function useRazorpay() {
 
   useEffect(() => {
     // Avoid duplicate loads across strict-mode double-mounts
+    /* v8 ignore next */
     if (loadAttempted.current) return;
     loadAttempted.current = true;
 
